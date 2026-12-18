@@ -19,27 +19,34 @@ Open **SQL Server Management Studio (SSMS)**, connect to your SQL Server instanc
 1. `database/01_schema.sql` — Creates `VehicleDealerDB`, the 3 tables (`Dealers`, `Customers`, `Vehicles`), constraints, indexes, `vw_VehicleDetails` view, and `trg_Vehicles_SetUpdatedAt` trigger.
 2. `database/02_procedures.sql` — Creates all 23 stored procedures for `Dealers`, `Customers`, and `Vehicles` (including `sp_SellVehicle`).
 3. `database/03_seed.sql` — Inserts sample data: 4 dealers, 8 customers, and 20 vehicles.
+4. `database/04_readonly_user.sql` — *(Recommended for the SQL Query page)* Creates a read-only SQL login and database user named `dealer_reader` with only `db_datareader` rights on `VehicleDealerDB`. Before running this file, replace `YOUR_READONLY_PASSWORD` inside the script with a password of your choice.
 
-> Make sure you execute them in order (`01` -> `02` -> `03`). Use **Execute (F5)** for each file.
+> Make sure you execute them in order (`01` -> `02` -> `03` -> `04`). Use **Execute (F5)** for each file.
 
 ---
 
-## Step 2: Configure the Connection String
+## Step 2: Configure the Connection Strings
 
-Open `api/appsettings.json` and update `"DefaultConnection"` with your SQL Server details:
+Open `api/appsettings.json` and update `"DefaultConnection"` and `"ReadOnlyConnection"` with your SQL Server details:
 
 ```json
 {
   "ConnectionStrings": {
-    "DefaultConnection": "Server=YOUR_SERVER;Database=VehicleDealerDB;User Id=YOUR_USER;Password=YOUR_PASSWORD;TrustServerCertificate=True;"
+    "DefaultConnection": "Server=YOUR_SERVER;Database=VehicleDealerDB;User Id=YOUR_USER;Password=YOUR_PASSWORD;TrustServerCertificate=True;",
+    "ReadOnlyConnection": "Server=YOUR_SERVER;Database=VehicleDealerDB;User Id=dealer_reader;Password=YOUR_READONLY_PASSWORD;TrustServerCertificate=True;"
   }
 }
 ```
 
-- **If using SQL Server Authentication** (e.g. `sa` on SQL Express):
-  `Server=localhost\\SQLEXPRESS;Database=VehicleDealerDB;User Id=sa;Password=YourPassword123;TrustServerCertificate=True;`
-- **If using Windows Authentication** (no username/password):
-  `Server=localhost\\SQLEXPRESS;Database=VehicleDealerDB;Trusted_Connection=True;TrustServerCertificate=True;`
+- **DefaultConnection** (used by Vehicles, Customers, and Dealers pages):
+  - **SQL Server Authentication** (e.g. `sa` on SQL Express):
+    `Server=localhost\\SQLEXPRESS;Database=VehicleDealerDB;User Id=sa;Password=YourPassword123;TrustServerCertificate=True;`
+  - **Windows Authentication** (no username/password):
+    `Server=localhost\\SQLEXPRESS;Database=VehicleDealerDB;Trusted_Connection=True;TrustServerCertificate=True;`
+- **ReadOnlyConnection** (used by the SQL Query page `query.html`):
+  - Replace `YOUR_SERVER` with your server name (e.g. `localhost\\SQLEXPRESS`) and `YOUR_READONLY_PASSWORD` with the same password you used in `database/04_readonly_user.sql`.
+  - Make sure **Mixed Mode Authentication** (SQL Server and Windows Authentication mode) is enabled in SQL Server Properties -> Security so the `dealer_reader` SQL login can sign in.
+  - If `"ReadOnlyConnection"` is left empty or still contains placeholder values, the API automatically falls back to `"DefaultConnection"` and relies on the C# validation and rollback transaction safety layers.
 
 ---
 
@@ -62,6 +69,7 @@ When the server starts, you will see it listening on `http://localhost:5080`.
 - **Web UI (Home / Vehicles):** `http://localhost:5080/` or `http://localhost:5080/vehicles.html`
 - **Customers Page:** `http://localhost:5080/customers.html`
 - **Dealers Page:** `http://localhost:5080/dealers.html`
+- **SQL Query Page (Read-Only):** `http://localhost:5080/query.html`
 - **Swagger API Documentation:** `http://localhost:5080/swagger`
 
 ---

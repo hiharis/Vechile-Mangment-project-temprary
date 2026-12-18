@@ -24,7 +24,7 @@ CREATE TABLE dbo.Dealers
     DealerName NVARCHAR(100)  NOT NULL,
     City       NVARCHAR(100)  NOT NULL,
     Phone      NVARCHAR(30)   NOT NULL,
-    Email      NVARCHAR(150)  NOT NULL CONSTRAINT UQ_Dealers_Email UNIQUE,
+    Email      NVARCHAR(150)  NOT NULL,
     IsDeleted  BIT            NOT NULL CONSTRAINT DF_Dealers_IsDeleted DEFAULT (0),
     DeletedAt  DATETIME2      NULL,
     CreatedAt  DATETIME2      NOT NULL CONSTRAINT DF_Dealers_CreatedAt DEFAULT (GETDATE())
@@ -40,7 +40,7 @@ CREATE TABLE dbo.Customers
     CustomerId INT            IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Customers PRIMARY KEY,
     FullName   NVARCHAR(100)  NOT NULL,
     Phone      NVARCHAR(30)   NOT NULL,
-    Email      NVARCHAR(150)  NOT NULL CONSTRAINT UQ_Customers_Email UNIQUE,
+    Email      NVARCHAR(150)  NOT NULL,
     [Address]  NVARCHAR(250)  NOT NULL,
     IsDeleted  BIT            NOT NULL CONSTRAINT DF_Customers_IsDeleted DEFAULT (0),
     DeletedAt  DATETIME2      NULL,
@@ -55,12 +55,12 @@ GO
 CREATE TABLE dbo.Vehicles
 (
     VehicleId  INT            IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Vehicles PRIMARY KEY,
-    VIN        NVARCHAR(30)   NOT NULL CONSTRAINT UQ_Vehicles_VIN UNIQUE,
+    VIN        NVARCHAR(30)   NOT NULL,
     DealerId   INT            NOT NULL CONSTRAINT FK_Vehicles_Dealers FOREIGN KEY REFERENCES dbo.Dealers(DealerId),
     CustomerId INT            NULL     CONSTRAINT FK_Vehicles_Customers FOREIGN KEY REFERENCES dbo.Customers(CustomerId),
     Make       NVARCHAR(50)   NOT NULL,
     Model      NVARCHAR(50)   NOT NULL,
-    [Year]     INT            NOT NULL CONSTRAINT CK_Vehicles_Year CHECK ([Year] BETWEEN 1990 AND 2030),
+    [Year]     INT            NOT NULL CONSTRAINT CK_Vehicles_Year CHECK ([Year] >= 1990 AND [Year] <= YEAR(GETDATE()) + 1),
     Color      NVARCHAR(30)   NOT NULL,
     FuelType   NVARCHAR(20)   NOT NULL CONSTRAINT CK_Vehicles_FuelType CHECK (FuelType IN ('Petrol', 'Diesel', 'Hybrid', 'Electric')),
     Mileage    INT            NOT NULL CONSTRAINT CK_Vehicles_Mileage CHECK (Mileage >= 0),
@@ -75,8 +75,29 @@ CREATE TABLE dbo.Vehicles
 GO
 
 -- ============================================================================
--- NONCLUSTERED INDEXES
+-- NONCLUSTERED AND FILTERED UNIQUE INDEXES
 -- ============================================================================
+
+-- Enforces unique email addresses only among active (non-deleted) dealers,
+-- allowing a soft-deleted dealer's email to be reused by a new dealer.
+CREATE UNIQUE NONCLUSTERED INDEX UQ_Dealers_Email_Active
+ON dbo.Dealers (Email)
+WHERE IsDeleted = 0;
+GO
+
+-- Enforces unique email addresses only among active (non-deleted) customers,
+-- allowing a soft-deleted customer's email to be reused by a new customer.
+CREATE UNIQUE NONCLUSTERED INDEX UQ_Customers_Email_Active
+ON dbo.Customers (Email)
+WHERE IsDeleted = 0;
+GO
+
+-- Enforces unique VINs only among active (non-deleted) vehicles,
+-- allowing a soft-deleted vehicle's VIN to be re-entered if needed.
+CREATE UNIQUE NONCLUSTERED INDEX UQ_Vehicles_VIN_Active
+ON dbo.Vehicles (VIN)
+WHERE IsDeleted = 0;
+GO
 
 -- Speeds up searching and sorting dealers by their name instead of scanning the whole table.
 CREATE NONCLUSTERED INDEX IX_Dealers_DealerName
@@ -91,6 +112,26 @@ GO
 -- Speeds up searching vehicles by Make and Model together or by Make alone.
 CREATE NONCLUSTERED INDEX IX_Vehicles_Make_Model
 ON dbo.Vehicles (Make, Model);
+GO
+
+-- Speeds up JOINs with Dealers and checks in sp_SoftDeleteDealer for active vehicles per dealer.
+CREATE NONCLUSTERED INDEX IX_Vehicles_DealerId
+ON dbo.Vehicles (DealerId);
+GO
+
+-- Speeds up LEFT JOINs with Customers in vw_VehicleDetails and lookups of vehicles bought by a customer.
+CREATE NONCLUSTERED INDEX IX_Vehicles_CustomerId
+ON dbo.Vehicles (CustomerId);
+GO
+
+-- Speeds up exact lookups and search filtering on a vehicle's VIN.
+CREATE NONCLUSTERED INDEX IX_Vehicles_VIN
+ON dbo.Vehicles (VIN);
+GO
+
+-- Speeds up filtering inventory by vehicle Status ('Available' vs 'Sold').
+CREATE NONCLUSTERED INDEX IX_Vehicles_Status
+ON dbo.Vehicles ([Status]);
 GO
 
 -- ============================================================================

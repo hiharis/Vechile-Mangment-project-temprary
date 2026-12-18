@@ -40,6 +40,7 @@ builder.Services.AddSingleton<SqlConnectionFactory>();
 builder.Services.AddScoped<DealerRepository>();
 builder.Services.AddScoped<CustomerRepository>();
 builder.Services.AddScoped<VehicleRepository>();
+builder.Services.AddScoped<QueryRepository>();
 
 var app = builder.Build();
 

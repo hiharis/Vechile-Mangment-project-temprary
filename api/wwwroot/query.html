@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SQL Query - Vehicle Dealership</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <a href="vehicles.html">Vehicles</a>
+    <a href="customers.html">Customers</a>
+    <a href="dealers.html">Dealers</a>
+    <a href="query.html"><b>SQL Query</b></a>
+  </nav>
+
+  <h1>SQL Query Tool (Read-Only)</h1>
+
+  <p id="errorMsg" class="error"></p>
+
+  <div class="controls">
+    <b>Examples:</b>
+    <button type="button" id="exAllVehiclesBtn">All Vehicles</button>
+    <button type="button" id="exByDealerBtn">Vehicles by Dealer</button>
+    <button type="button" id="exUnderPriceBtn">Available Under $35,000</button>
+    <button type="button" id="exCountDealerBtn">Count per Dealer (GROUP BY)</button>
+    <button type="button" id="exCustomerBoughtBtn">Customers &amp; Bought Vehicles (JOIN)</button>
+  </div>
+
+  <form id="queryForm">
+    <label for="sqlInput"><b>Enter SELECT Query:</b></label><br>
+    <textarea id="sqlInput" rows="7" cols="100" placeholder="SELECT * FROM dbo.vw_VehicleDetails;"></textarea>
+    <div class="controls">
+      <button type="submit" id="runBtn">Run Query</button>
+      <button type="button" id="clearBtn">Clear</button>
+    </div>
+  </form>
+
+  <p id="truncatedMsg" hidden>Showing first 500 rows</p>
+
+  <table>
+    <thead id="resultsHead"></thead>
+    <tbody id="resultsBody"></tbody>
+  </table>
+
+  <p id="queryStats"></p>
+
+  <script src="query.js"></script>
+</body>
+</html>

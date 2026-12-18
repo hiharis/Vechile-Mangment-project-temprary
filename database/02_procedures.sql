@@ -11,7 +11,8 @@ GO
 -- DEALERS STORED PROCEDURES
 -- ============================================================================
 
--- Inserts a new dealer and returns the newly created dealer row.
+-- Inserts a new dealer after checking no active dealer already uses the email,
+-- and returns the newly created dealer row.
 CREATE OR ALTER PROCEDURE dbo.sp_AddDealer
     @DealerName NVARCHAR(100),
     @City       NVARCHAR(100),
@@ -20,6 +21,11 @@ CREATE OR ALTER PROCEDURE dbo.sp_AddDealer
 AS
 BEGIN
     SET NOCOUNT ON;
+
+    IF EXISTS (SELECT 1 FROM dbo.Dealers WHERE Email = @Email AND IsDeleted = 0)
+    BEGIN
+        THROW 50023, 'An active dealer with this email already exists.', 1;
+    END
 
     INSERT INTO dbo.Dealers (DealerName, City, Phone, Email)
     VALUES (@DealerName, @City, @Phone, @Email);
@@ -32,7 +38,7 @@ BEGIN
 END;
 GO
 
--- Updates an active dealer's details and returns the updated row.
+-- Updates an active dealer's details after checking email uniqueness among active dealers.
 CREATE OR ALTER PROCEDURE dbo.sp_UpdateDealer
     @DealerId   INT,
     @DealerName NVARCHAR(100),
@@ -46,6 +52,11 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.Dealers WHERE DealerId = @DealerId AND IsDeleted = 0)
     BEGIN
         THROW 50001, 'Dealer not found or has been deleted.', 1;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Dealers WHERE Email = @Email AND IsDeleted = 0 AND DealerId <> @DealerId)
+    BEGIN
+        THROW 50024, 'Another active dealer with this email already exists.', 1;
     END
 
     UPDATE dbo.Dealers
@@ -89,15 +100,28 @@ END;
 GO
 
 -- Restores a soft-deleted dealer back to active status and clears DeletedAt.
+-- Blocks recovery with a clear error if an active dealer is already using the same email.
 CREATE OR ALTER PROCEDURE dbo.sp_RecoverDealer
     @DealerId INT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.Dealers WHERE DealerId = @DealerId AND IsDeleted = 1)
+    DECLARE @Email NVARCHAR(150);
+
+    SELECT @Email = Email
+    FROM dbo.Dealers
+    WHERE DealerId = @DealerId
+      AND IsDeleted = 1;
+
+    IF @Email IS NULL
     BEGIN
         THROW 50004, 'Deleted dealer not found.', 1;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Dealers WHERE Email = @Email AND IsDeleted = 0 AND DealerId <> @DealerId)
+    BEGIN
+        THROW 50025, 'Cannot recover this dealer because another active dealer is already using the same email.', 1;
     END
 
     UPDATE dbo.Dealers
@@ -198,7 +222,8 @@ GO
 -- CUSTOMERS STORED PROCEDURES
 -- ============================================================================
 
--- Inserts a new customer and returns the newly created customer row.
+-- Inserts a new customer after checking no active customer already uses the email,
+-- and returns the newly created customer row.
 CREATE OR ALTER PROCEDURE dbo.sp_AddCustomer
     @FullName NVARCHAR(100),
     @Phone    NVARCHAR(30),
@@ -207,6 +232,11 @@ CREATE OR ALTER PROCEDURE dbo.sp_AddCustomer
 AS
 BEGIN
     SET NOCOUNT ON;
+
+    IF EXISTS (SELECT 1 FROM dbo.Customers WHERE Email = @Email AND IsDeleted = 0)
+    BEGIN
+        THROW 50026, 'An active customer with this email already exists.', 1;
+    END
 
     INSERT INTO dbo.Customers (FullName, Phone, Email, [Address])
     VALUES (@FullName, @Phone, @Email, @Address);
@@ -219,7 +249,7 @@ BEGIN
 END;
 GO
 
--- Updates an active customer's details and returns the updated row.
+-- Updates an active customer's details after checking email uniqueness among active customers.
 CREATE OR ALTER PROCEDURE dbo.sp_UpdateCustomer
     @CustomerId INT,
     @FullName   NVARCHAR(100),
@@ -233,6 +263,11 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.Customers WHERE CustomerId = @CustomerId AND IsDeleted = 0)
     BEGIN
         THROW 50005, 'Customer not found or has been deleted.', 1;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Customers WHERE Email = @Email AND IsDeleted = 0 AND CustomerId <> @CustomerId)
+    BEGIN
+        THROW 50027, 'Another active customer with this email already exists.', 1;
     END
 
     UPDATE dbo.Customers
@@ -270,15 +305,28 @@ END;
 GO
 
 -- Restores a soft-deleted customer back to active status.
+-- Blocks recovery with a clear error if an active customer is already using the same email.
 CREATE OR ALTER PROCEDURE dbo.sp_RecoverCustomer
     @CustomerId INT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.Customers WHERE CustomerId = @CustomerId AND IsDeleted = 1)
+    DECLARE @Email NVARCHAR(150);
+
+    SELECT @Email = Email
+    FROM dbo.Customers
+    WHERE CustomerId = @CustomerId
+      AND IsDeleted = 1;
+
+    IF @Email IS NULL
     BEGIN
         THROW 50007, 'Deleted customer not found.', 1;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Customers WHERE Email = @Email AND IsDeleted = 0 AND CustomerId <> @CustomerId)
+    BEGIN
+        THROW 50028, 'Cannot recover this customer because another active customer is already using the same email.', 1;
     END
 
     UPDATE dbo.Customers
@@ -399,6 +447,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
+    IF EXISTS (SELECT 1 FROM dbo.Vehicles WHERE VIN = @VIN AND IsDeleted = 0)
+    BEGIN
+        THROW 50029, 'An active vehicle with this VIN already exists.', 1;
+    END
+
     IF NOT EXISTS (SELECT 1 FROM dbo.Dealers WHERE DealerId = @DealerId AND IsDeleted = 0)
     BEGIN
         THROW 50008, 'Selected dealer does not exist or is deleted.', 1;
@@ -449,6 +502,11 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.Vehicles WHERE VehicleId = @VehicleId AND IsDeleted = 0)
     BEGIN
         THROW 50011, 'Vehicle not found or has been deleted.', 1;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Vehicles WHERE VIN = @VIN AND IsDeleted = 0 AND VehicleId <> @VehicleId)
+    BEGIN
+        THROW 50030, 'Another active vehicle with this VIN already exists.', 1;
     END
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Dealers WHERE DealerId = @DealerId AND IsDeleted = 0)
@@ -510,15 +568,28 @@ END;
 GO
 
 -- Restores a soft-deleted vehicle back to active inventory.
+-- Blocks recovery with a clear error if another active vehicle is already using the same VIN.
 CREATE OR ALTER PROCEDURE dbo.sp_RecoverVehicle
     @VehicleId INT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.Vehicles WHERE VehicleId = @VehicleId AND IsDeleted = 1)
+    DECLARE @VIN NVARCHAR(30);
+
+    SELECT @VIN = VIN
+    FROM dbo.Vehicles
+    WHERE VehicleId = @VehicleId
+      AND IsDeleted = 1;
+
+    IF @VIN IS NULL
     BEGIN
         THROW 50016, 'Deleted vehicle not found.', 1;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Vehicles WHERE VIN = @VIN AND IsDeleted = 0 AND VehicleId <> @VehicleId)
+    BEGIN
+        THROW 50031, 'Cannot recover this vehicle because another active vehicle is already using the same VIN.', 1;
     END
 
     UPDATE dbo.Vehicles

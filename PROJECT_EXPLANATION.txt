@@ -12,7 +12,7 @@ Dealership staff and managers use it to keep track of which dealers own which
 vehicles, who the customers are, how much each car costs, and which cars have
 been sold.
 
-The three main features are:
+The four main features are:
 1. Dealer Management: Add, edit, search, soft-delete, and recover dealerships.
    It also protects data by blocking the deletion of a dealer that still has
    active vehicles.
@@ -20,6 +20,10 @@ The three main features are:
 3. Vehicle Management: Add, edit, search, paginate, update prices, soft-delete,
    recover, and sell available vehicles to customers safely inside a database
    transaction.
+4. Read-Only SQL Query Tool (query.html): Type custom SELECT / WITH queries (or
+   click built-in JOIN and GROUP BY examples), view dynamic column results in a
+   table, and inspect row counts and execution times safely behind 3 read-only
+   security layers.
 
 
 2. TECHNOLOGIES USED
@@ -37,12 +41,14 @@ The three main features are:
   Why it was chosen: It is fast, strongly typed, and pairs naturally with SQL
   Server.
 
-- Dapper + Microsoft.Data.SqlClient:
+- Dapper + Microsoft.Data.SqlClient (plus SqlDataReader):
   What it is: Dapper is a lightweight micro-ORM for .NET, and SqlClient is the
-  official SQL Server driver.
+  official SQL Server driver (including SqlDataReader).
   Why it was chosen: Unlike heavy ORMs that hide SQL, Dapper lets us call our
   exact stored procedures directly with parameters and map results into C#
-  classes cleanly.
+  classes cleanly. For the SQL Query page, SqlDataReader lets us inspect
+  FieldCount and GetName(i) dynamically so any SELECT query works regardless of
+  which columns it returns.
 
 - Plain HTML, CSS, and Vanilla JavaScript (fetch API):
   What it is: Simple web pages served directly from the api/wwwroot/ folder
@@ -131,33 +137,41 @@ database/
                                     indexes, vw_VehicleDetails view, and trigger.
   02_procedures.sql                 Creates all 23 stored procedures.
   03_seed.sql                       Inserts 4 dealers, 8 customers, 20 vehicles.
+  04_readonly_user.sql              Creates read-only SQL login/user dealer_reader
+                                    with ONLY db_datareader permission.
 
 api/
   VehicleDealershipApi.csproj       .NET 8 project file with Dapper, SqlClient,
                                     and Swagger packages.
   Program.cs                        Configures controllers, Swagger, CORS,
-                                    static files, Dapper DI, and JSON errors.
-  appsettings.json                  Holds the DefaultConnection placeholder.
+                                    static files, Dapper/Query DI, JSON errors.
+  appsettings.json                  Holds DefaultConnection & ReadOnlyConnection.
   Properties/launchSettings.json    Sets the local URL to http://localhost:5080.
   Models/Dealer.cs                  Dealer entity and Create/Update DTO.
   Models/Customer.cs                Customer entity and Create/Update DTO.
   Models/Vehicle.cs                 Vehicle entity and Create/Update/Price/Sell DTOs.
   Models/PagedResult.cs             Generic wrapper for paginated search results.
-  Data/SqlConnectionFactory.cs      Creates SqlConnection objects from config.
+  Models/QueryModels.cs             SqlQueryRequest and SqlQueryResult DTOs.
+  Data/SqlConnectionFactory.cs      Creates Default & ReadOnly SqlConnections.
   Data/DealerRepository.cs          Calls all dealer stored procedures via Dapper.
   Data/CustomerRepository.cs        Calls all customer stored procedures via Dapper.
   Data/VehicleRepository.cs         Calls all vehicle stored procedures via Dapper.
+  Data/QueryRepository.cs           Validates & runs read-only SELECT queries
+                                    via SqlDataReader inside a rollback txn.
   Controllers/DealersController.cs  REST endpoints for /api/dealers.
   Controllers/CustomersController.cs REST endpoints for /api/customers.
   Controllers/VehiclesController.cs REST endpoints for /api/vehicles.
+  Controllers/QueryController.cs    REST endpoint POST /api/query.
   wwwroot/index.html                Redirects immediately to vehicles.html.
-  wwwroot/style.css                 Minimal plain CSS shared by all 3 pages.
+  wwwroot/style.css                 Minimal plain CSS shared by all 4 pages.
   wwwroot/vehicles.html             Vehicle management HTML page.
   wwwroot/vehicles.js               Vehicle page fetch calls and DOM updates.
   wwwroot/customers.html            Customer management HTML page.
   wwwroot/customers.js              Customer page fetch calls and DOM updates.
   wwwroot/dealers.html              Dealer management HTML page.
   wwwroot/dealers.js                Dealer page fetch calls and DOM updates.
+  wwwroot/query.html                Read-only SQL Query tool HTML page.
+  wwwroot/query.js                  Query examples, POST /api/query, XSS-safe table.
 
 
 5. DATABASE EXPLANATION
@@ -169,7 +183,7 @@ The database VehicleDealerDB has 3 tables:
    - DealerName (NVARCHAR(100))    : Name of the dealership.
    - City (NVARCHAR(100))          : City where the dealership is located.
    - Phone (NVARCHAR(30))          : Contact phone number.
-   - Email (NVARCHAR(150), UNIQUE) : Unique contact email address.
+   - Email (NVARCHAR(150), Filtered UQ): Unique among active (IsDeleted = 0) dealers.
    - IsDeleted (BIT, DEFAULT 0)    : 0 = active, 1 = soft deleted.
    - DeletedAt (DATETIME2, NULL)   : When the dealer was soft deleted.
    - CreatedAt (DATETIME2)         : When the dealer was created.
@@ -178,7 +192,7 @@ The database VehicleDealerDB has 3 tables:
    - CustomerId (INT, PK, IDENTITY): Unique ID for each customer.
    - FullName (NVARCHAR(100))      : Customer's full name.
    - Phone (NVARCHAR(30))          : Customer's phone number.
-   - Email (NVARCHAR(150), UNIQUE) : Unique customer email address.
+   - Email (NVARCHAR(150), Filtered UQ): Unique among active (IsDeleted = 0) customers.
    - Address (NVARCHAR(250))       : Mailing address.
    - IsDeleted (BIT, DEFAULT 0)    : 0 = active, 1 = soft deleted.
    - DeletedAt (DATETIME2, NULL)   : When the customer was soft deleted.
@@ -186,13 +200,13 @@ The database VehicleDealerDB has 3 tables:
 
 3) dbo.Vehicles
    - VehicleId (INT, PK, IDENTITY) : Unique ID for each vehicle.
-   - VIN (NVARCHAR(30), UNIQUE)    : Vehicle Identification Number (unique).
+   - VIN (NVARCHAR(30), Filtered UQ): Vehicle Identification Number, unique among active vehicles.
    - DealerId (INT, FK NOT NULL)   : Links to dbo.Dealers(DealerId).
    - CustomerId (INT, FK NULL)     : Links to dbo.Customers(CustomerId); NULL
                                      while the vehicle is Available, filled when Sold.
    - Make (NVARCHAR(50))           : Brand, e.g. Toyota, Ford, Tesla.
    - Model (NVARCHAR(50))          : Model name, e.g. Camry, F-150.
-   - Year (INT, CHECK 1990..2030)  : Manufacturing year.
+   - Year (INT, CHECK 1990..NextYr): Manufacturing year (1990 to YEAR(GETDATE()) + 1).
    - Color (NVARCHAR(30))          : Exterior color.
    - FuelType (NVARCHAR(20), CHECK): Petrol, Diesel, Hybrid, or Electric.
    - Mileage (INT, CHECK >= 0)     : Odometer mileage.
@@ -239,19 +253,24 @@ Text ER Diagram:
      inserted or updated.
    - Why used: Even if a bug happens in an app or someone edits SQL directly,
      invalid data (like Year = 1800, Price = -50, duplicate VIN) is rejected.
-   - Where in project: database/01_schema.sql (UQ_Dealers_Email,
-     UQ_Customers_Email, UQ_Vehicles_VIN, CK_Vehicles_Year,
+     For Year, we use [Year] >= 1990 AND [Year] <= YEAR(GETDATE()) + 1 instead
+     of a hardcoded upper year like 2030, so the check never expires as years pass.
+   - Where in project: database/01_schema.sql (CK_Vehicles_Year,
      CK_Vehicles_FuelType, CK_Vehicles_Mileage, CK_Vehicles_Price,
      CK_Vehicles_Status, DF_Vehicles_Status, DF_*_IsDeleted, DF_*_CreatedAt).
 
 3) Soft Delete and Recover
    - What it is: Instead of running DELETE FROM Table, we set IsDeleted = 1 and
      DeletedAt = GETDATE(). Recover sets IsDeleted = 0 and DeletedAt = NULL.
+     Because Dealers.Email, Customers.Email, and Vehicles.VIN use filtered
+     unique indexes (WHERE IsDeleted = 0), soft-deleted records do not block
+     new records from reusing those values, and the Recover procedures check
+     for active conflicts before restoring.
    - Why used: Prevents accidental permanent data loss and keeps historical
      sales/foreign keys intact.
-   - Where in project: IsDeleted/DeletedAt columns in database/01_schema.sql;
-     sp_SoftDeleteDealer, sp_RecoverDealer, sp_GetDeletedDealers (and same for
-     Customers and Vehicles) in database/02_procedures.sql.
+   - Where in project: IsDeleted/DeletedAt columns and UQ_*_Active indexes in
+     database/01_schema.sql; sp_SoftDelete*, sp_Recover*, and sp_GetDeleted*
+     in database/02_procedures.sql.
 
 4) Stored Procedures
    - What it is: Saved, pre-compiled T-SQL scripts inside SQL Server that accept
@@ -309,22 +328,46 @@ Text ER Diagram:
    - Where in project: database/01_schema.sql -> dbo.vw_VehicleDetails.
 
 8) Indexes (Nonclustered Indexes)
-   - What it is: A fast lookup structure (like a book's index at the back) on
-     frequently searched columns.
-   - Why used: Avoids scanning every single row when searching by DealerName,
-     FullName, or Make/Model.
-   - Where in project: database/01_schema.sql -> IX_Dealers_DealerName,
-     IX_Customers_FullName, IX_Vehicles_Make_Model.
+   - What it is: Fast lookup structures (like a book's index at the back) on
+     columns used in searches, joins, and filters.
+   - Why used:
+     * IX_Dealers_DealerName: Speeds up searching dealers by name.
+     * IX_Customers_FullName: Speeds up searching customers by full name.
+     * IX_Vehicles_Make_Model: Speeds up searching vehicles by Make and Model.
+     * IX_Vehicles_DealerId: Speeds up joining Vehicles with Dealers and speeds
+       up sp_SoftDeleteDealer when checking if a dealer still has active cars.
+     * IX_Vehicles_CustomerId: Speeds up LEFT JOINs with Customers in
+       vw_VehicleDetails and lookups of a customer's purchased vehicles.
+     * IX_Vehicles_VIN: Speeds up VIN lookups and VIN search filtering across
+       both active and deleted vehicles (complementing UQ_Vehicles_VIN_Active).
+     * IX_Vehicles_Status: Speeds up filtering inventory by Available vs Sold.
+   - Where in project: database/01_schema.sql (all 7 IX_* indexes).
 
-9) Parameterized Queries (SQL Injection Protection)
-   - What it is: Passing user values as typed parameters (@Search, @Price, etc.)
-     instead of gluing strings together with "+".
-   - Why used: Prevents hackers from typing SQL commands into search boxes or
-     forms to steal or destroy data.
-   - Where in project: Every repository method in api/Data/ uses Dapper with
-     CommandType.StoredProcedure and parameter objects.
+9) Filtered Unique Indexes (WHERE IsDeleted = 0)
+   - What it is: A UNIQUE nonclustered index with a WHERE filter so SQL Server
+     only enforces uniqueness on active rows (where IsDeleted = 0).
+   - Why used: With a normal UNIQUE constraint, if you soft-delete a dealer,
+     customer, or vehicle, their email or VIN stays locked forever and no new
+     record can ever use it again. Filtered unique indexes enforce uniqueness
+     among active rows while allowing soft-deleted emails and VINs to be reused.
+     If someone later tries to recover an old deleted record whose email or VIN
+     is now taken by an active record, sp_RecoverDealer, sp_RecoverCustomer,
+     and sp_RecoverVehicle detect the conflict and show a clear error.
+   - Where in project: database/01_schema.sql (UQ_Dealers_Email_Active,
+     UQ_Customers_Email_Active, and UQ_Vehicles_VIN_Active), and
+     database/02_procedures.sql (sp_AddDealer, sp_UpdateDealer, sp_RecoverDealer,
+     sp_AddCustomer, sp_UpdateCustomer, sp_RecoverCustomer, sp_AddVehicle,
+     sp_UpdateVehicle, sp_RecoverVehicle).
 
-10) Pagination
+10) Parameterized Queries (SQL Injection Protection)
+    - What it is: Passing user values as typed parameters (@Search, @Price, etc.)
+      instead of gluing strings together with "+".
+    - Why used: Prevents hackers from typing SQL commands into search boxes or
+      forms to steal or destroy data.
+    - Where in project: Every repository method in api/Data/ uses Dapper with
+      CommandType.StoredProcedure and parameter objects.
+
+11) Pagination
     - What it is: Splitting large lists into small pages (e.g., 10 rows at a time).
     - Why used: Keeps queries fast and web pages easy to read when there are
       thousands of records.
@@ -398,10 +441,14 @@ VehiclesController (/api/vehicles):
 - POST   /api/vehicles/{id}/sell                  -> Sell vehicle to customer    -> sp_SellVehicle
 
 
+QueryController (/api/query):
+- POST   /api/query                               -> Run validated read-only SELECT query -> QueryRepository + SqlDataReader
+
+
 9. UI PAGES AND BUTTONS
 --------------------------------------------------------------------------------
 - index.html: Automatically redirects to vehicles.html.
-- Top Navigation (on all 3 pages): Links for "Vehicles", "Customers", "Dealers".
+- Top Navigation (on all 4 pages): Links for "Vehicles", "Customers", "Dealers", "SQL Query".
 
 Page 1: vehicles.html
 - Save button: Adds a new vehicle (POST) or updates the selected vehicle (PUT).
@@ -425,24 +472,91 @@ Page 3: dealers.html
   buttons work the same way for Dealers. Deleting a dealer with active vehicles shows
   the stored procedure's protection message.
 
+Page 4: query.html
+- Example buttons: Fill the SQL textarea with ready-to-run queries (All Vehicles,
+  Vehicles by Dealer, Available Under $35,000, Count per Dealer with GROUP BY,
+  Customers & Bought Vehicles with JOIN).
+- Run Query button: Sends the query to POST /api/query and builds the result table
+  headers and rows dynamically from whatever columns SQL Server returns.
+- Clear button: Clears the textarea, table, and error message.
+- Below the table: Displays row count, execution time in milliseconds, and
+  "Showing first 500 rows" if the query returned more than 500 rows.
+- XSS protection: All cell values and column names are escaped with escapeHtml()
+  before inserting into HTML.
 
-10. HOW TO SET UP AND RUN
+
+10. SQL QUERY PAGE SAFETY LAYERS & SQL INJECTION RISK
+--------------------------------------------------------------------------------
+Why letting users type raw SQL is dangerous:
+Normally, our Vehicles/Customers/Dealers APIs NEVER accept raw SQL — they only
+call parameterized stored procedures. If an application lets a user type raw SQL
+and sends it straight to SQL Server using an admin account, a malicious user (or
+someone typing a mistake) could run commands like:
+- DROP TABLE dbo.Vehicles;
+- DELETE FROM dbo.Customers;
+- UPDATE dbo.Vehicles SET Price = 1;
+- EXEC xp_cmdshell '...';
+That is why allowing arbitrary user SQL is equivalent to SQL injection if left
+unprotected. To make query.html safe for demos and learning, we apply THREE
+independent safety layers (defense in depth):
+
+Layer 1 - Database Permissions (The Real Protection):
+- database/04_readonly_user.sql creates a dedicated SQL Server login and user
+  named "dealer_reader" inside VehicleDealerDB.
+- It grants ONLY the built-in db_datareader role (SELECT on tables and views).
+- dealer_reader has NO INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, or EXEC
+  permissions. Even if someone somehow bypassed C# validation, SQL Server itself
+  rejects any write or procedure call at the database engine level.
+- api/appsettings.json has a second connection string "ReadOnlyConnection" for
+  dealer_reader. If ReadOnlyConnection is empty or still uses placeholder text,
+  SqlConnectionFactory falls back to DefaultConnection and relies on Layers 2 and 3.
+
+Layer 2 - C# Input Validation (QueryRepository.ValidateReadOnlySql):
+- Rejects empty input, SQL line comments (--), and block comments (/* */) so
+  commands cannot be hidden inside comments.
+- Strips single-quoted string literals first so harmless values like 'F-150' or
+  'Summit Auto' do not trigger false alarms, and rejects unclosed quotes.
+- Rejects semicolons (;) followed by extra statements so stacked queries like
+  "SELECT 1; DROP TABLE Vehicles;" are blocked immediately.
+- Requires the query to start with SELECT or WITH (for Common Table Expressions).
+- Rejects dangerous keywords as whole words: INSERT, UPDATE, DELETE, DROP, ALTER,
+  CREATE, TRUNCATE, EXEC, EXECUTE, MERGE, GRANT, REVOKE, DENY, SHUTDOWN, BACKUP,
+  RESTORE, OPENROWSET, OPENQUERY, OPENDATASOURCE, INTO, WAITFOR, DBCC, and
+  identifiers starting with xp_ or sp_ (while still allowing valid column names
+  like CreatedAt, UpdatedAt, and IsDeleted).
+- Returns a clear HTTP 400 error message explaining that only SELECT queries are
+  allowed.
+
+Layer 3 - Execution Limits (Transaction Rollback, Timeout, Row Cap):
+- Every query runs inside a database transaction that is ALWAYS rolled back in a
+  finally block (never committed).
+- CommandTimeout is set to 10 seconds so slow or runaway queries cannot hang the
+  API server.
+- SqlDataReader reads at most 500 rows (stopping early and marking truncated = true)
+  so huge result sets cannot exhaust server or browser memory.
+
+
+11. HOW TO SET UP AND RUN
 --------------------------------------------------------------------------------
 1. Open SQL Server Management Studio (SSMS) and connect to SQL Server.
 2. Open and Execute (F5) database/01_schema.sql.
 3. Open and Execute (F5) database/02_procedures.sql.
 4. Open and Execute (F5) database/03_seed.sql.
-5. Open api/appsettings.json and replace YOUR_SERVER, YOUR_USER, and
-   YOUR_PASSWORD with your real SQL Server credentials.
-6. In a terminal, run:
+5. (Recommended for query.html) Edit database/04_readonly_user.sql to replace
+   YOUR_READONLY_PASSWORD with a real password, then Execute (F5) it in SSMS.
+6. Open api/appsettings.json and replace YOUR_SERVER, YOUR_USER, and
+   YOUR_PASSWORD in DefaultConnection, and replace YOUR_SERVER and
+   YOUR_READONLY_PASSWORD in ReadOnlyConnection.
+   (Make sure SQL Server Mixed Mode Authentication is enabled for dealer_reader.)
+7. In a terminal, run:
      cd api
      dotnet restore
      dotnet run
-7. Open a browser to http://localhost:5080/vehicles.html (and /swagger to view
-   Swagger).
+8. Open a browser to http://localhost:5080/vehicles.html (and try query.html and
+   /swagger).
 
 
-11. A DEMO SCRIPT (5 TO 7 MINUTES)
+12. A DEMO SCRIPT (5 TO 7 MINUTES)
 --------------------------------------------------------------------------------
 Minute 1 - Database & Seed Overview (in SSMS):
 - Show the 3 tables (Dealers, Customers, Vehicles), vw_VehicleDetails, and
@@ -480,11 +594,19 @@ Minute 6 - Business Rule & Soft Delete / Recover (dealers.html & vehicles.html):
   then click "Recover" to bring it back.
 - Demonstrate: Business rule in sp_SoftDeleteDealer and Soft Delete / Recover.
 
-Minute 7 - Swagger Wrap-up (/swagger):
-- Open http://localhost:5080/swagger and briefly show all endpoints.
+Minute 7 - Read-Only SQL Query Page (query.html & /swagger):
+- Click "SQL Query" in the top navigation bar.
+- Click "Customers & Bought Vehicles (JOIN)" and click "Run Query" to show a
+  multi-table JOIN query with dynamic columns, row count, and execution time.
+- Click "Count per Dealer (GROUP BY)" and click "Run Query" to show aggregate
+  reporting per dealership.
+- Type "DROP TABLE Vehicles" and click "Run Query" to show the red error message
+  blocking non-SELECT queries (and mention dealer_reader db_datareader +
+  rollback transaction).
+- Briefly open http://localhost:5080/swagger to wrap up.
 
 
-12. LIKELY TEACHER QUESTIONS & MODEL ANSWERS
+13. LIKELY TEACHER QUESTIONS & MODEL ANSWERS
 --------------------------------------------------------------------------------
 Q1. Why did you use soft delete instead of a normal DELETE statement?
 A1. Soft delete keeps historical records intact, prevents breaking foreign keys on
@@ -508,8 +630,10 @@ A5. Because when a car first arrives at a dealer it is "Available" and does not
     have a buyer yet. CustomerId is only filled when the car is sold.
 
 Q6. How do you prevent SQL injection?
-A6. Every Dapper call uses CommandType.StoredProcedure and passes values as
-    typed SQL parameters instead of concatenating strings.
+A6. Every CRUD Dapper call uses CommandType.StoredProcedure with typed SQL
+    parameters instead of string concatenation, and the SQL Query page protects
+    arbitrary SELECT queries using a read-only db_datareader user, C# keyword
+    and statement validation, and a forced-rollback transaction.
 
 Q7. What does the trigger trg_Vehicles_SetUpdatedAt do?
 A7. Whenever any row in dbo.Vehicles is updated, the AFTER UPDATE trigger
@@ -538,12 +662,13 @@ A12. sp_SoftDeleteDealer checks IF EXISTS (SELECT 1 FROM dbo.Vehicles WHERE
      clear message if any active vehicle exists.
 
 Q13. What CHECK constraints are on Vehicles?
-A13. Year between 1990 and 2030, FuelType in (Petrol, Diesel, Hybrid, Electric),
-     Mileage >= 0, Price > 0, and Status in (Available, Sold).
+A13. Year between 1990 and YEAR(GETDATE()) + 1, FuelType in (Petrol, Diesel,
+     Hybrid, Electric), Mileage >= 0, Price > 0, and Status in (Available, Sold).
 
-Q14. What UNIQUE constraints exist and why?
-A14. Dealers.Email, Customers.Email, and Vehicles.VIN are UNIQUE so two dealers
-     or customers cannot share an email and two cars cannot have the same VIN.
+Q14. What uniqueness rules exist and why?
+A14. Dealers.Email, Customers.Email, and Vehicles.VIN all use filtered unique
+     indexes (WHERE IsDeleted = 0) so active dealers/customers cannot share an
+     email and active vehicles cannot share a VIN.
 
 Q15. How does pagination work in SQL Server?
 A15. Our search procedures return total matching count first, then use
@@ -571,8 +696,80 @@ Q20. What happens if someone enters negative price or an invalid Year via Swagge
 A20. First, ASP.NET Core DataAnnotations validation rejects it with HTTP 400.
      Second, even if bypassed, SQL Server's CHECK constraints also reject it.
 
+Q21. Why did you replace the UNIQUE constraint on Email with a filtered unique index (WHERE IsDeleted = 0)?
+A21. With a plain UNIQUE constraint, soft-deleting a dealer or customer keeps
+     their email blocked forever. Using WHERE IsDeleted = 0 ensures active
+     records still have unique emails while allowing a deleted record's email
+     to be reused.
 
-13. POSSIBLE FUTURE IMPROVEMENTS
+Q22. What happens if you try to recover a soft-deleted dealer or customer whose email is now used by another active record?
+A22. Before setting IsDeleted = 0, sp_RecoverDealer and sp_RecoverCustomer
+     check if an active row already has that email and throw a clear error
+     message instead of crashing with a raw duplicate-index error.
+
+Q23. Why did you add indexes on Vehicles(DealerId), Vehicles(CustomerId), Vehicles(VIN), and Vehicles(Status), and why use YEAR(GETDATE()) + 1 in the Year CHECK?
+A23. Foreign keys (DealerId, CustomerId) are not automatically indexed by SQL
+     Server, so indexing them speeds up joins and sp_SoftDeleteDealer checks,
+     while indexing VIN and Status speeds up lookups and Available/Sold filters.
+     Using YEAR(GETDATE()) + 1 automatically allows next year's new car models
+     without ever expiring like a hardcoded year such as 2030.
+
+Q24. Why did you also change Vehicles.VIN to a filtered unique index (WHERE IsDeleted = 0), and how does recovery handle it?
+A24. If a vehicle is entered by mistake and soft-deleted, a plain UNIQUE
+     constraint would block re-entering that same VIN as a new vehicle. Using
+     UQ_Vehicles_VIN_Active (WHERE IsDeleted = 0) allows the VIN to be reused
+     after soft deletion, while sp_AddVehicle, sp_UpdateVehicle, and
+     sp_RecoverVehicle check for active VIN conflicts and raise a clear error.
+
+Q25. Why does the SQL Query page only allow SELECT (and WITH) queries?
+A25. The SQL Query page is a reporting and inspection tool. Allowing INSERT,
+     UPDATE, DELETE, or DDL statements directly from a web textbox would bypass
+     our stored procedure validation, triggers, and business rules and put the
+     entire database at risk.
+
+Q26. What stops someone from typing DROP TABLE Vehicles or "; DELETE FROM Dealers"?
+A26. Three layers stop it: First, C# validation (Layer 2) rejects queries that
+     do not start with SELECT/WITH, rejects comments (-- and /* */), rejects
+     multiple statements after a semicolon, and blocks dangerous keywords like
+     DROP, DELETE, UPDATE, and EXEC. Second, dealer_reader (Layer 1) lacks
+     permission to drop or modify tables. Third, Layer 3 rolls back the
+     transaction regardless.
+
+Q27. What is a read-only database user (dealer_reader), and why is it Layer 1?
+A27. dealer_reader is a dedicated SQL Server login and database user created in
+     04_readonly_user.sql that can only read data. It is the strongest layer
+     (Layer 1) because database permissions are enforced inside SQL Server's
+     security engine itself, not just in application code.
+
+Q28. Why grant dealer_reader the db_datareader role instead of db_owner?
+A28. db_datareader follows the principle of least privilege: it grants SELECT on
+     all tables and views (like vw_VehicleDetails) and nothing else—no write
+     rights (db_datawriter), no schema changes (db_ddladmin), and no EXEC rights
+     to run stored procedures.
+
+Q29. Why does QueryRepository use SqlDataReader instead of Dapper's QueryAsync<Vehicle>?
+A29. With Dapper's strongly typed QueryAsync<Vehicle>, the columns are fixed to
+     the Vehicle class. On the SQL Query page, the user can type any SELECT
+     with any columns, JOINs, or GROUP BY aliases, so SqlDataReader lets us loop
+     from 0 to reader.FieldCount and read column names and values dynamically.
+
+Q30. Why wrap a SELECT query in a transaction that always rolls back, and why set a 10-second timeout and 500-row limit?
+A30. Always calling RollbackAsync() guarantees that even if ReadOnlyConnection
+     falls back to DefaultConnection during local testing, no accidental data
+     change can ever be committed. The 10-second CommandTimeout stops expensive
+     queries from freezing the server, and the 500-row cap prevents large tables
+     from crashing the browser.
+
+Q31. Why is SELECT ... INTO blocked even though it starts with SELECT?
+A31. Even though "SELECT * INTO TempBackup FROM Vehicles" starts with SELECT,
+     SQL Server treats SELECT ... INTO as a table-creation command that creates
+     a brand-new table and writes rows into it. Blocking INTO (along with
+     WAITFOR, DBCC, and OPENDATASOURCE) as whole words outside string literals
+     prevents table creation, artificial server delays, and database console or
+     external data access commands.
+
+
+14. POSSIBLE FUTURE IMPROVEMENTS
 --------------------------------------------------------------------------------
 - Add user login and role-based access (Admin vs. Salesperson) using ASP.NET
   Identity or JWT tokens.
@@ -581,6 +778,4 @@ A20. First, ASP.NET Core DataAnnotations validation rejects it with HTTP 400.
 - Add a Sales Report view or endpoint (total revenue per dealer, cars sold per
   month, inventory value).
 - Support uploading vehicle photos and storing their file paths.
-- Add filtered unique indexes (WHERE IsDeleted = 0) if deleted emails/VINs ever
-  need to be reused by new records.
 ================================================================================
