@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Dealers - Vehicle Dealership</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <a href="vehicles.html">Vehicles</a>
+    <a href="customers.html">Customers</a>
+    <a href="dealers.html"><b>Dealers</b></a>
+  </nav>
+
+  <h1>Dealer Management</h1>
+
+  <p id="errorMsg" class="error"></p>
+
+  <form id="dealerForm">
+    <h3 id="formTitle">Add Dealer</h3>
+    <input type="hidden" id="dealerId">
+
+    <label>Dealer Name:
+      <input type="text" id="dealerName" required maxlength="100">
+    </label>
+    <label>City:
+      <input type="text" id="city" required maxlength="100">
+    </label>
+    <label>Phone:
+      <input type="text" id="phone" required maxlength="30">
+    </label>
+    <label>Email:
+      <input type="email" id="email" required maxlength="150">
+    </label>
+
+    <div class="controls">
+      <button type="submit">Save</button>
+      <button type="button" id="cancelBtn">Clear</button>
+    </div>
+  </form>
+
+  <div class="controls">
+    <input type="text" id="searchInput" placeholder="Search dealer name, city, email...">
+    <button type="button" id="searchBtn">Search</button>
+    <button type="button" id="resetBtn">Reset</button>
+    <button type="button" id="showDeletedBtn">Show Deleted</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Dealer Name</th>
+        <th>City</th>
+        <th>Phone</th>
+        <th>Email</th>
+        <th>Created At</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="dealersBody"></tbody>
+  </table>
+
+  <div class="controls">
+    <button type="button" id="prevBtn">Previous</button>
+    <span id="pageInfo">Page 1 of 1</span>
+    <button type="button" id="nextBtn">Next</button>
+  </div>
+
+  <div id="deletedSection" hidden>
+    <h3>Deleted Dealers</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Dealer Name</th>
+          <th>City</th>
+          <th>Phone</th>
+          <th>Email</th>
+          <th>Deleted At</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="deletedBody"></tbody>
+    </table>
+  </div>
+
+  <script src="dealers.js"></script>
+</body>
+</html>

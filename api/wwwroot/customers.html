@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Customers - Vehicle Dealership</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <a href="vehicles.html">Vehicles</a>
+    <a href="customers.html"><b>Customers</b></a>
+    <a href="dealers.html">Dealers</a>
+  </nav>
+
+  <h1>Customer Management</h1>
+
+  <p id="errorMsg" class="error"></p>
+
+  <form id="customerForm">
+    <h3 id="formTitle">Add Customer</h3>
+    <input type="hidden" id="customerId">
+
+    <label>Full Name:
+      <input type="text" id="fullName" required maxlength="100">
+    </label>
+    <label>Phone:
+      <input type="text" id="phone" required maxlength="30">
+    </label>
+    <label>Email:
+      <input type="email" id="email" required maxlength="150">
+    </label>
+    <label>Address:
+      <input type="text" id="address" required maxlength="250" size="40">
+    </label>
+
+    <div class="controls">
+      <button type="submit">Save</button>
+      <button type="button" id="cancelBtn">Clear</button>
+    </div>
+  </form>
+
+  <div class="controls">
+    <input type="text" id="searchInput" placeholder="Search name, phone, email, address...">
+    <button type="button" id="searchBtn">Search</button>
+    <button type="button" id="resetBtn">Reset</button>
+    <button type="button" id="showDeletedBtn">Show Deleted</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Full Name</th>
+        <th>Phone</th>
+        <th>Email</th>
+        <th>Address</th>
+        <th>Created At</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="customersBody"></tbody>
+  </table>
+
+  <div class="controls">
+    <button type="button" id="prevBtn">Previous</button>
+    <span id="pageInfo">Page 1 of 1</span>
+    <button type="button" id="nextBtn">Next</button>
+  </div>
+
+  <div id="deletedSection" hidden>
+    <h3>Deleted Customers</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Full Name</th>
+          <th>Phone</th>
+          <th>Email</th>
+          <th>Address</th>
+          <th>Deleted At</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="deletedBody"></tbody>
+    </table>
+  </div>
+
+  <script src="customers.js"></script>
+</body>
+</html>

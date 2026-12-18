@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Vehicles - Vehicle Dealership</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <a href="vehicles.html"><b>Vehicles</b></a>
+    <a href="customers.html">Customers</a>
+    <a href="dealers.html">Dealers</a>
+  </nav>
+
+  <h1>Vehicle Management</h1>
+
+  <p id="errorMsg" class="error"></p>
+
+  <form id="vehicleForm">
+    <h3 id="formTitle">Add Vehicle</h3>
+    <input type="hidden" id="vehicleId">
+
+    <label>VIN:
+      <input type="text" id="vin" required maxlength="30">
+    </label>
+    <label>Dealer:
+      <select id="dealerId" required></select>
+    </label>
+    <label>Customer (only if Sold):
+      <select id="customerId"></select>
+    </label>
+    <label>Make:
+      <input type="text" id="make" required maxlength="50">
+    </label>
+    <label>Model:
+      <input type="text" id="model" required maxlength="50">
+    </label>
+    <label>Year:
+      <input type="number" id="year" required min="1990" max="2030" value="2024">
+    </label>
+    <label>Color:
+      <input type="text" id="color" required maxlength="30">
+    </label>
+    <label>Fuel Type:
+      <select id="fuelType" required>
+        <option value="Petrol">Petrol</option>
+        <option value="Diesel">Diesel</option>
+        <option value="Hybrid">Hybrid</option>
+        <option value="Electric">Electric</option>
+      </select>
+    </label>
+    <label>Mileage:
+      <input type="number" id="mileage" required min="0" value="0">
+    </label>
+    <label>Price:
+      <input type="number" id="price" required min="1" step="0.01">
+    </label>
+    <label>Status:
+      <select id="status" required>
+        <option value="Available">Available</option>
+        <option value="Sold">Sold</option>
+      </select>
+    </label>
+
+    <div class="controls">
+      <button type="submit">Save</button>
+      <button type="button" id="cancelBtn">Clear</button>
+    </div>
+  </form>
+
+  <div class="controls">
+    <input type="text" id="searchInput" placeholder="Search make, model, VIN, dealer...">
+    <button type="button" id="searchBtn">Search</button>
+    <button type="button" id="resetBtn">Reset</button>
+    <button type="button" id="showDeletedBtn">Show Deleted</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>VIN</th>
+        <th>Dealer</th>
+        <th>Customer</th>
+        <th>Make</th>
+        <th>Model</th>
+        <th>Year</th>
+        <th>Color</th>
+        <th>Fuel</th>
+        <th>Mileage</th>
+        <th>Price</th>
+        <th>Status</th>
+        <th>Updated</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="vehiclesBody"></tbody>
+  </table>
+
+  <div class="controls">
+    <button type="button" id="prevBtn">Previous</button>
+    <span id="pageInfo">Page 1 of 1</span>
+    <button type="button" id="nextBtn">Next</button>
+  </div>
+
+  <div id="deletedSection" hidden>
+    <h3>Deleted Vehicles</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>VIN</th>
+          <th>Dealer</th>
+          <th>Make</th>
+          <th>Model</th>
+          <th>Year</th>
+          <th>Price</th>
+          <th>Deleted At</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="deletedBody"></tbody>
+    </table>
+  </div>
+
+  <script src="vehicles.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+body { font-family: Arial, sans-serif; background: #ffffff; color: #000000; margin: 20px; }
+nav { margin-bottom: 16px; }
+nav a { margin-right: 12px; color: #000000; }
+form { margin-bottom: 16px; padding: 10px; border: 1px solid #888888; }
+label { display: inline-block; margin: 4px 10px 4px 0; }
+table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+th, td { border: 1px solid #888888; padding: 6px; text-align: left; }
+th { background: #eeeeee; }
+.error { color: #cc0000; }
+.controls { margin-top: 10px; margin-bottom: 10px; }

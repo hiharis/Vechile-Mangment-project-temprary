@@ -1,0 +1,586 @@
+================================================================================
+VEHICLE DEALERSHIP MANAGEMENT SYSTEM - PROJECT EXPLANATION
+================================================================================
+
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+The Vehicle Dealership Management System is a full-stack database application
+for managing a car dealership network.
+
+Who uses it:
+Dealership staff and managers use it to keep track of which dealers own which
+vehicles, who the customers are, how much each car costs, and which cars have
+been sold.
+
+The three main features are:
+1. Dealer Management: Add, edit, search, soft-delete, and recover dealerships.
+   It also protects data by blocking the deletion of a dealer that still has
+   active vehicles.
+2. Customer Management: Add, edit, search, soft-delete, and recover buyers.
+3. Vehicle Management: Add, edit, search, paginate, update prices, soft-delete,
+   recover, and sell available vehicles to customers safely inside a database
+   transaction.
+
+
+2. TECHNOLOGIES USED
+--------------------------------------------------------------------------------
+- Microsoft SQL Server (T-SQL):
+  What it is: A relational database server where all tables, rules, triggers,
+  views, indexes, and stored procedures live.
+  Why it was chosen: It enforces data rules strictly and supports rich T-SQL
+  features like TRY/CATCH transactions, triggers, views, and OFFSET/FETCH
+  pagination.
+
+- ASP.NET Core 8 Web API (C#):
+  What it is: The backend server that receives HTTP requests from the browser
+  and returns JSON data.
+  Why it was chosen: It is fast, strongly typed, and pairs naturally with SQL
+  Server.
+
+- Dapper + Microsoft.Data.SqlClient:
+  What it is: Dapper is a lightweight micro-ORM for .NET, and SqlClient is the
+  official SQL Server driver.
+  Why it was chosen: Unlike heavy ORMs that hide SQL, Dapper lets us call our
+  exact stored procedures directly with parameters and map results into C#
+  classes cleanly.
+
+- Plain HTML, CSS, and Vanilla JavaScript (fetch API):
+  What it is: Simple web pages served directly from the api/wwwroot/ folder
+  without React, Angular, Bootstrap, or build tools.
+  Why it was chosen: Keeping the frontend minimal keeps the focus on the
+  database design and makes every API call easy to trace and explain.
+
+- Swagger (Swashbuckle.AspNetCore):
+  What it is: An automatic web page at /swagger that lists and tests every API
+  endpoint.
+  Why it was chosen: It lets us test endpoints and show the teacher the API
+  contract without needing Postman.
+
+
+3. HOW THE WHOLE SYSTEM WORKS
+--------------------------------------------------------------------------------
+Example action: User clicks "Sell" on an available vehicle in vehicles.html.
+
+Step 1 (Browser UI):
+  The user selects a customer (for example, "Alice Johnson") from the dropdown
+  next to Vehicle #1 on vehicles.html and clicks the "Sell" button.
+
+Step 2 (JavaScript fetch):
+  vehicles.js runs sellVehicle(1). It asks confirm(...) to make sure the user
+  wants to proceed, then sends an HTTP POST request using fetch():
+  POST /api/vehicles/1/sell with JSON body { "customerId": 1 }.
+
+Step 3 (API Controller):
+  ASP.NET Core routes the request to VehiclesController.Sell(1, dto) in
+  api/Controllers/VehiclesController.cs. [ApiController] validates that
+  CustomerId >= 1.
+
+Step 4 (Dapper Repository):
+  VehiclesController calls _repository.SellAsync(1, 1) in
+  api/Data/VehicleRepository.cs. Dapper opens a SqlConnection and executes
+  "dbo.sp_SellVehicle" with CommandType.StoredProcedure and parameters
+  @VehicleId = 1, @CustomerId = 1.
+
+Step 5 (Stored Procedure & SQL Server Table):
+  SQL Server runs sp_SellVehicle (in database/02_procedures.sql):
+  - Starts a TRANSACTION inside BEGIN TRY.
+  - Locks the vehicle row and checks that it exists, is not deleted, and has
+    Status = 'Available'.
+  - Checks that Customer #1 exists and is not deleted.
+  - Updates dbo.Vehicles to set CustomerId = 1 and Status = 'Sold'.
+  - Automatically fires the trigger trg_Vehicles_SetUpdatedAt to update the
+    UpdatedAt timestamp.
+  - Commits the transaction (or rolls back on any error).
+  - Selects and returns the updated row from vw_VehicleDetails.
+
+Step 6 (Response Back to Screen):
+  Dapper maps the returned row into a Vehicle C# object. VehiclesController
+  returns HTTP 200 OK with JSON. vehicles.js shows alert("Vehicle sold
+  successfully!") and calls loadVehicles() so the table refreshes immediately
+  with Status = "Sold" and Customer = "Alice Johnson".
+
+Text Diagram:
+  [Browser: vehicles.html + vehicles.js]
+           |
+           | HTTP POST /api/vehicles/1/sell  { customerId: 1 }
+           v
+  [API Controller: VehiclesController.Sell]
+           |
+           | Calls SellAsync(1, 1)
+           v
+  [Dapper Repository: VehicleRepository]
+           |
+           | EXEC dbo.sp_SellVehicle @VehicleId=1, @CustomerId=1
+           v
+  [SQL Server: sp_SellVehicle -> TRANSACTION -> dbo.Vehicles + Trigger]
+           |
+           | Returns updated row via vw_VehicleDetails
+           v
+  [Browser: alert("Vehicle sold!") -> loadVehicles() refreshes table]
+
+
+4. FOLDER AND FILE STRUCTURE
+--------------------------------------------------------------------------------
+/
+  .gitignore                        Excludes bin/, obj/, and local secret files.
+  README.md                         Setup, SQL execution order, and run guide.
+  PROJECT_EXPLANATION.txt           This study and evaluation guide.
+
+database/
+  01_schema.sql                     Creates VehicleDealerDB, 3 tables, constraints,
+                                    indexes, vw_VehicleDetails view, and trigger.
+  02_procedures.sql                 Creates all 23 stored procedures.
+  03_seed.sql                       Inserts 4 dealers, 8 customers, 20 vehicles.
+
+api/
+  VehicleDealershipApi.csproj       .NET 8 project file with Dapper, SqlClient,
+                                    and Swagger packages.
+  Program.cs                        Configures controllers, Swagger, CORS,
+                                    static files, Dapper DI, and JSON errors.
+  appsettings.json                  Holds the DefaultConnection placeholder.
+  Properties/launchSettings.json    Sets the local URL to http://localhost:5080.
+  Models/Dealer.cs                  Dealer entity and Create/Update DTO.
+  Models/Customer.cs                Customer entity and Create/Update DTO.
+  Models/Vehicle.cs                 Vehicle entity and Create/Update/Price/Sell DTOs.
+  Models/PagedResult.cs             Generic wrapper for paginated search results.
+  Data/SqlConnectionFactory.cs      Creates SqlConnection objects from config.
+  Data/DealerRepository.cs          Calls all dealer stored procedures via Dapper.
+  Data/CustomerRepository.cs        Calls all customer stored procedures via Dapper.
+  Data/VehicleRepository.cs         Calls all vehicle stored procedures via Dapper.
+  Controllers/DealersController.cs  REST endpoints for /api/dealers.
+  Controllers/CustomersController.cs REST endpoints for /api/customers.
+  Controllers/VehiclesController.cs REST endpoints for /api/vehicles.
+  wwwroot/index.html                Redirects immediately to vehicles.html.
+  wwwroot/style.css                 Minimal plain CSS shared by all 3 pages.
+  wwwroot/vehicles.html             Vehicle management HTML page.
+  wwwroot/vehicles.js               Vehicle page fetch calls and DOM updates.
+  wwwroot/customers.html            Customer management HTML page.
+  wwwroot/customers.js              Customer page fetch calls and DOM updates.
+  wwwroot/dealers.html              Dealer management HTML page.
+  wwwroot/dealers.js                Dealer page fetch calls and DOM updates.
+
+
+5. DATABASE EXPLANATION
+--------------------------------------------------------------------------------
+The database VehicleDealerDB has 3 tables:
+
+1) dbo.Dealers
+   - DealerId (INT, PK, IDENTITY)  : Unique ID for each dealership.
+   - DealerName (NVARCHAR(100))    : Name of the dealership.
+   - City (NVARCHAR(100))          : City where the dealership is located.
+   - Phone (NVARCHAR(30))          : Contact phone number.
+   - Email (NVARCHAR(150), UNIQUE) : Unique contact email address.
+   - IsDeleted (BIT, DEFAULT 0)    : 0 = active, 1 = soft deleted.
+   - DeletedAt (DATETIME2, NULL)   : When the dealer was soft deleted.
+   - CreatedAt (DATETIME2)         : When the dealer was created.
+
+2) dbo.Customers
+   - CustomerId (INT, PK, IDENTITY): Unique ID for each customer.
+   - FullName (NVARCHAR(100))      : Customer's full name.
+   - Phone (NVARCHAR(30))          : Customer's phone number.
+   - Email (NVARCHAR(150), UNIQUE) : Unique customer email address.
+   - Address (NVARCHAR(250))       : Mailing address.
+   - IsDeleted (BIT, DEFAULT 0)    : 0 = active, 1 = soft deleted.
+   - DeletedAt (DATETIME2, NULL)   : When the customer was soft deleted.
+   - CreatedAt (DATETIME2)         : When the customer was created.
+
+3) dbo.Vehicles
+   - VehicleId (INT, PK, IDENTITY) : Unique ID for each vehicle.
+   - VIN (NVARCHAR(30), UNIQUE)    : Vehicle Identification Number (unique).
+   - DealerId (INT, FK NOT NULL)   : Links to dbo.Dealers(DealerId).
+   - CustomerId (INT, FK NULL)     : Links to dbo.Customers(CustomerId); NULL
+                                     while the vehicle is Available, filled when Sold.
+   - Make (NVARCHAR(50))           : Brand, e.g. Toyota, Ford, Tesla.
+   - Model (NVARCHAR(50))          : Model name, e.g. Camry, F-150.
+   - Year (INT, CHECK 1990..2030)  : Manufacturing year.
+   - Color (NVARCHAR(30))          : Exterior color.
+   - FuelType (NVARCHAR(20), CHECK): Petrol, Diesel, Hybrid, or Electric.
+   - Mileage (INT, CHECK >= 0)     : Odometer mileage.
+   - Price (DECIMAL(12,2), CHECK>0): Selling price.
+   - Status (NVARCHAR(20), CHECK)  : Available (default) or Sold.
+   - IsDeleted (BIT, DEFAULT 0)    : 0 = active, 1 = soft deleted.
+   - DeletedAt (DATETIME2, NULL)   : When the vehicle was soft deleted.
+   - CreatedAt (DATETIME2)         : When the vehicle was added.
+   - UpdatedAt (DATETIME2)         : Automatically updated by trigger on UPDATE.
+
+Relationships:
+- One Dealer can have many Vehicles (1-to-Many: Dealers.DealerId -> Vehicles.DealerId).
+- One Customer can buy zero or many Vehicles (1-to-Many optional: Customers.CustomerId -> Vehicles.CustomerId).
+
+Text ER Diagram:
+  +------------------+          +------------------------+          +-------------------+
+  |     Dealers      |          |        Vehicles        |          |     Customers     |
+  +------------------+          +------------------------+          +-------------------+
+  | PK DealerId      |1 ------ *| PK VehicleId           |* ------ 0..1 | PK CustomerId  |
+  |    DealerName    |          | UQ VIN                 |          |    FullName       |
+  |    City          |          | FK DealerId (NOT NULL) |          |    Phone          |
+  |    Phone         |          | FK CustomerId (NULL)   |          | UQ Email          |
+  | UQ Email         |          |    Make, Model, Year   |          |    Address        |
+  |    IsDeleted     |          |    Color, FuelType     |          |    IsDeleted      |
+  |    DeletedAt     |          |    Mileage, Price      |          |    DeletedAt      |
+  |    CreatedAt     |          |    Status              |          |    CreatedAt      |
+  +------------------+          |    IsDeleted, DeletedAt|          +-------------------+
+                                |    CreatedAt, UpdatedAt|
+                                +------------------------+
+
+
+6. ADVANCED DATABASE CONCEPTS
+--------------------------------------------------------------------------------
+1) Primary Keys & Foreign Keys
+   - What it is: A Primary Key (PK) uniquely identifies each row; a Foreign Key
+     (FK) links a column in one table to the PK of another table.
+   - Why used: Prevents duplicate IDs and guarantees a vehicle cannot point to
+     a non-existent dealer or customer (referential integrity).
+   - Where in project: database/01_schema.sql (PK_Dealers, PK_Customers,
+     PK_Vehicles, FK_Vehicles_Dealers, FK_Vehicles_Customers).
+
+2) Constraints (CHECK, UNIQUE, DEFAULT, NOT NULL)
+   - What it is: Rules enforced directly inside SQL Server whenever data is
+     inserted or updated.
+   - Why used: Even if a bug happens in an app or someone edits SQL directly,
+     invalid data (like Year = 1800, Price = -50, duplicate VIN) is rejected.
+   - Where in project: database/01_schema.sql (UQ_Dealers_Email,
+     UQ_Customers_Email, UQ_Vehicles_VIN, CK_Vehicles_Year,
+     CK_Vehicles_FuelType, CK_Vehicles_Mileage, CK_Vehicles_Price,
+     CK_Vehicles_Status, DF_Vehicles_Status, DF_*_IsDeleted, DF_*_CreatedAt).
+
+3) Soft Delete and Recover
+   - What it is: Instead of running DELETE FROM Table, we set IsDeleted = 1 and
+     DeletedAt = GETDATE(). Recover sets IsDeleted = 0 and DeletedAt = NULL.
+   - Why used: Prevents accidental permanent data loss and keeps historical
+     sales/foreign keys intact.
+   - Where in project: IsDeleted/DeletedAt columns in database/01_schema.sql;
+     sp_SoftDeleteDealer, sp_RecoverDealer, sp_GetDeletedDealers (and same for
+     Customers and Vehicles) in database/02_procedures.sql.
+
+4) Stored Procedures
+   - What it is: Saved, pre-compiled T-SQL scripts inside SQL Server that accept
+     parameters and run business logic.
+   - Why used: Keeps all SQL in one place, improves security, enforces rules
+     (like blocking dealer deletion if active vehicles exist), and lets multiple
+     apps reuse the same logic.
+   - Where in project: All 23 procedures in database/02_procedures.sql, called
+     from api/Data/*Repository.cs.
+
+5) Transactions (Line-by-Line Walkthrough of sp_SellVehicle)
+   - What it is: A group of database steps that either ALL succeed together
+     (COMMIT) or ALL undo together (ROLLBACK).
+   - Why used: Selling a car checks availability, checks the customer, and
+     updates the row. If anything fails halfway, we must never leave half-saved
+     changes.
+   - Where in project: database/02_procedures.sql -> dbo.sp_SellVehicle.
+   - Line-by-line walkthrough of sp_SellVehicle:
+     1. SET NOCOUNT ON; SET XACT_ABORT ON; -> Suppresses extra row-count
+        messages and ensures runtime errors abort safely.
+     2. BEGIN TRY -> Starts error handling block.
+     3. BEGIN TRANSACTION; -> Starts an atomic transaction.
+     4. SELECT @CurrentStatus = [Status], @VehicleDeleted = IsDeleted
+        FROM dbo.Vehicles WITH (UPDLOCK, HOLDLOCK) WHERE VehicleId = @VehicleId;
+        -> Reads the vehicle and places an update lock so two users cannot
+        sell the exact same car at the exact same millisecond.
+     5. IF @CurrentStatus IS NULL OR @VehicleDeleted = 1 THROW 50020 ...
+        -> Rejects missing or deleted vehicles.
+     6. IF @CurrentStatus <> 'Available' THROW 50021 ...
+        -> Prevents double-selling an already Sold car.
+     7. IF NOT EXISTS (SELECT 1 FROM dbo.Customers WHERE CustomerId = @CustomerId AND IsDeleted = 0)
+        THROW 50022 ... -> Verifies the buyer exists and is active.
+     8. UPDATE dbo.Vehicles SET CustomerId = @CustomerId, [Status] = 'Sold' ...
+        -> Assigns the buyer and marks the car Sold (also fires the trigger).
+     9. COMMIT TRANSACTION; -> Permanently saves the sale.
+    10. SELECT * FROM dbo.vw_VehicleDetails WHERE VehicleId = @VehicleId;
+        -> Returns the full updated record with DealerName and CustomerName.
+    11. BEGIN CATCH -> IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; THROW;
+        -> If ANY step above fails, rolls back all changes and sends the
+        clear error message back to the C# API.
+
+6) Triggers
+   - What it is: SQL code that runs automatically when an INSERT, UPDATE, or
+     DELETE happens on a table.
+   - Why used: Automatically updates UpdatedAt whenever a vehicle is edited,
+     updated in price, sold, or soft-deleted, without relying on developers to
+     remember it.
+   - Where in project: database/01_schema.sql -> dbo.trg_Vehicles_SetUpdatedAt.
+
+7) Views
+   - What it is: A saved SELECT query that acts like a virtual table.
+   - Why used: Vehicles only stores DealerId and CustomerId numbers. The view
+     joins Dealers and Customers once so every query can easily read DealerName
+     and CustomerName.
+   - Where in project: database/01_schema.sql -> dbo.vw_VehicleDetails.
+
+8) Indexes (Nonclustered Indexes)
+   - What it is: A fast lookup structure (like a book's index at the back) on
+     frequently searched columns.
+   - Why used: Avoids scanning every single row when searching by DealerName,
+     FullName, or Make/Model.
+   - Where in project: database/01_schema.sql -> IX_Dealers_DealerName,
+     IX_Customers_FullName, IX_Vehicles_Make_Model.
+
+9) Parameterized Queries (SQL Injection Protection)
+   - What it is: Passing user values as typed parameters (@Search, @Price, etc.)
+     instead of gluing strings together with "+".
+   - Why used: Prevents hackers from typing SQL commands into search boxes or
+     forms to steal or destroy data.
+   - Where in project: Every repository method in api/Data/ uses Dapper with
+     CommandType.StoredProcedure and parameter objects.
+
+10) Pagination
+    - What it is: Splitting large lists into small pages (e.g., 10 rows at a time).
+    - Why used: Keeps queries fast and web pages easy to read when there are
+      thousands of records.
+    - Where in project: sp_SearchDealers, sp_SearchCustomers, sp_SearchVehicles
+      using OFFSET (@Page - 1) * @PageSize ROWS FETCH NEXT @PageSize ROWS ONLY,
+      plus PagedResult<T> in api/Models/PagedResult.cs and Previous/Next buttons
+      in the UI.
+
+
+7. STORED PROCEDURE LIST
+--------------------------------------------------------------------------------
+Dealers (in database/02_procedures.sql):
+1. sp_AddDealer        | Adds a dealer. Inputs: @DealerName, @City, @Phone, @Email. Returns: new dealer row.
+2. sp_UpdateDealer     | Updates an active dealer. Inputs: @DealerId, @DealerName, @City, @Phone, @Email. Returns: updated row.
+3. sp_SoftDeleteDealer | Soft deletes dealer if no active vehicles exist. Input: @DealerId. Returns: none (throws 50003 if blocked).
+4. sp_RecoverDealer    | Restores a deleted dealer. Input: @DealerId. Returns: recovered row.
+5. sp_GetDealerById    | Gets one active dealer. Input: @DealerId. Returns: dealer row.
+6. sp_SearchDealers    | Searches active dealers (all rows if @PageSize <= 0). Inputs: @Search, @Page, @PageSize. Returns: TotalCount + rows.
+7. sp_GetDeletedDealers| Lists soft-deleted dealers. Inputs: none. Returns: deleted dealer rows.
+
+Customers (in database/02_procedures.sql):
+8.  sp_AddCustomer        | Adds a customer. Inputs: @FullName, @Phone, @Email, @Address. Returns: new customer row.
+9.  sp_UpdateCustomer     | Updates an active customer. Inputs: @CustomerId, @FullName, @Phone, @Email, @Address. Returns: updated row.
+10. sp_SoftDeleteCustomer | Soft deletes a customer. Input: @CustomerId. Returns: none.
+11. sp_RecoverCustomer    | Restores a deleted customer. Input: @CustomerId. Returns: recovered row.
+12. sp_GetCustomerById    | Gets one active customer. Input: @CustomerId. Returns: customer row.
+13. sp_SearchCustomers    | Searches active customers (all rows if @PageSize <= 0). Inputs: @Search, @Page, @PageSize. Returns: TotalCount + rows.
+14. sp_GetDeletedCustomers| Lists soft-deleted customers. Inputs: none. Returns: deleted customer rows.
+
+Vehicles (in database/02_procedures.sql):
+15. sp_AddVehicle        | Adds a vehicle after checking Dealer/Customer. Inputs: @VIN, @DealerId, @CustomerId, @Make, @Model, @Year, @Color, @FuelType, @Mileage, @Price, @Status. Returns: vw_VehicleDetails row.
+16. sp_UpdateVehicle     | Updates an active vehicle. Inputs: @VehicleId + all vehicle fields. Returns: vw_VehicleDetails row.
+17. sp_SoftDeleteVehicle | Soft deletes a vehicle. Input: @VehicleId. Returns: none.
+18. sp_RecoverVehicle    | Restores a deleted vehicle. Input: @VehicleId. Returns: vw_VehicleDetails row.
+19. sp_GetVehicleById    | Gets one active vehicle via vw_VehicleDetails. Input: @VehicleId. Returns: vehicle row.
+20. sp_SearchVehicles    | Searches active vehicles with pagination. Inputs: @Search, @Page, @PageSize. Returns: TotalCount + rows.
+21. sp_GetDeletedVehicles| Lists soft-deleted vehicles via vw_VehicleDetails. Inputs: none. Returns: deleted vehicle rows.
+22. sp_UpdateVehiclePrice| Updates price only. Inputs: @VehicleId, @NewPrice. Returns: updated vw_VehicleDetails row.
+23. sp_SellVehicle       | Sells an Available vehicle to a Customer inside a transaction. Inputs: @VehicleId, @CustomerId. Returns: updated vw_VehicleDetails row.
+
+
+8. API ENDPOINT LIST
+--------------------------------------------------------------------------------
+DealersController (/api/dealers):
+- GET    /api/dealers?search=&page=1&pageSize=10&all=false -> Search/list active dealers -> sp_SearchDealers
+- GET    /api/dealers/deleted                              -> List deleted dealers        -> sp_GetDeletedDealers
+- GET    /api/dealers/{id}                                 -> Get one active dealer       -> sp_GetDealerById
+- POST   /api/dealers                                      -> Add a new dealer            -> sp_AddDealer
+- PUT    /api/dealers/{id}                                 -> Update a dealer             -> sp_UpdateDealer
+- DELETE /api/dealers/{id}                                 -> Soft delete a dealer        -> sp_SoftDeleteDealer
+- POST   /api/dealers/{id}/recover                         -> Recover a deleted dealer    -> sp_RecoverDealer
+
+CustomersController (/api/customers):
+- GET    /api/customers?search=&page=1&pageSize=10&all=false -> Search/list active customers -> sp_SearchCustomers
+- GET    /api/customers/deleted                              -> List deleted customers       -> sp_GetDeletedCustomers
+- GET    /api/customers/{id}                                 -> Get one active customer      -> sp_GetCustomerById
+- POST   /api/customers                                      -> Add a new customer           -> sp_AddCustomer
+- PUT    /api/customers/{id}                                 -> Update a customer            -> sp_UpdateCustomer
+- DELETE /api/customers/{id}                                 -> Soft delete a customer       -> sp_SoftDeleteCustomer
+- POST   /api/customers/{id}/recover                         -> Recover a deleted customer   -> sp_RecoverCustomer
+
+VehiclesController (/api/vehicles):
+- GET    /api/vehicles?search=&page=1&pageSize=10 -> Search/list active vehicles -> sp_SearchVehicles
+- GET    /api/vehicles/deleted                    -> List deleted vehicles       -> sp_GetDeletedVehicles
+- GET    /api/vehicles/{id}                       -> Get one active vehicle      -> sp_GetVehicleById
+- POST   /api/vehicles                            -> Add a new vehicle           -> sp_AddVehicle
+- PUT    /api/vehicles/{id}                       -> Update a vehicle            -> sp_UpdateVehicle
+- DELETE /api/vehicles/{id}                       -> Soft delete a vehicle       -> sp_SoftDeleteVehicle
+- POST   /api/vehicles/{id}/recover               -> Recover a deleted vehicle   -> sp_RecoverVehicle
+- PATCH  /api/vehicles/{id}/price                 -> Update vehicle price only   -> sp_UpdateVehiclePrice
+- POST   /api/vehicles/{id}/sell                  -> Sell vehicle to customer    -> sp_SellVehicle
+
+
+9. UI PAGES AND BUTTONS
+--------------------------------------------------------------------------------
+- index.html: Automatically redirects to vehicles.html.
+- Top Navigation (on all 3 pages): Links for "Vehicles", "Customers", "Dealers".
+
+Page 1: vehicles.html
+- Save button: Adds a new vehicle (POST) or updates the selected vehicle (PUT).
+- Clear button: Resets the form back to Add mode.
+- Search / Reset buttons: Filters vehicles by search text or resets to page 1.
+- Show Deleted / Hide Deleted button: Displays or hides the Deleted Vehicles table.
+- Previous / Next buttons: Moves between pages of 10 vehicles.
+- Per-row Edit button: Loads the vehicle into the top form for editing.
+- Per-row Delete button: Asks confirm() and soft-deletes the vehicle.
+- Per-row Update Price button: Opens prompt() for a new price and calls PATCH /price.
+- Per-row Buyer dropdown + Sell button (Available cars only): Asks confirm() and
+  calls POST /sell to mark the car Sold to that customer.
+- Deleted row Recover button: Restores the soft-deleted vehicle.
+
+Page 2: customers.html
+- Save / Clear / Search / Reset / Show Deleted / Previous / Next / Edit / Delete / Recover
+  buttons work the same way for Customers.
+
+Page 3: dealers.html
+- Save / Clear / Search / Reset / Show Deleted / Previous / Next / Edit / Delete / Recover
+  buttons work the same way for Dealers. Deleting a dealer with active vehicles shows
+  the stored procedure's protection message.
+
+
+10. HOW TO SET UP AND RUN
+--------------------------------------------------------------------------------
+1. Open SQL Server Management Studio (SSMS) and connect to SQL Server.
+2. Open and Execute (F5) database/01_schema.sql.
+3. Open and Execute (F5) database/02_procedures.sql.
+4. Open and Execute (F5) database/03_seed.sql.
+5. Open api/appsettings.json and replace YOUR_SERVER, YOUR_USER, and
+   YOUR_PASSWORD with your real SQL Server credentials.
+6. In a terminal, run:
+     cd api
+     dotnet restore
+     dotnet run
+7. Open a browser to http://localhost:5080/vehicles.html (and /swagger to view
+   Swagger).
+
+
+11. A DEMO SCRIPT (5 TO 7 MINUTES)
+--------------------------------------------------------------------------------
+Minute 1 - Database & Seed Overview (in SSMS):
+- Show the 3 tables (Dealers, Customers, Vehicles), vw_VehicleDetails, and
+  trg_Vehicles_SetUpdatedAt in SSMS Object Explorer.
+- Say: "All 3 tables are normalized with foreign keys, CHECK constraints, and
+  soft-delete columns. We seeded 4 dealers, 8 customers, and 20 vehicles."
+
+Minute 2 - Search & Pagination (vehicles.html):
+- Point out the 10 rows on Page 1 and click "Next" to show Page 2 (Total: 20).
+- Type "Toyota" in the search box and click "Search", then click "Reset".
+- Demonstrate: Pagination (OFFSET/FETCH), View (DealerName/CustomerName shown),
+  and Nonclustered Index on Make/Model.
+
+Minute 3 - Add & Validation (vehicles.html):
+- Add a new vehicle (e.g., 2024 Honda CR-V) and click "Save".
+- Point out it appears at the top of the table.
+- Demonstrate: Stored procedure sp_AddVehicle, CHECK constraints, and FK check.
+
+Minute 4 - Update Price & Trigger (vehicles.html):
+- Note the Updated timestamp on a vehicle, click "Update Price", enter a new
+  price, and refresh. Point out that Updated changed automatically.
+- Demonstrate: sp_UpdateVehiclePrice and AFTER UPDATE trigger
+  trg_Vehicles_SetUpdatedAt.
+
+Minute 5 - Transaction Sale (vehicles.html):
+- Pick an Available vehicle, select a customer from its Buyer dropdown, click
+  "Sell", and confirm. Show Status changed to "Sold" and Customer filled in.
+- Demonstrate: sp_SellVehicle with BEGIN TRANSACTION, UPDLOCK/HOLDLOCK,
+  TRY/CATCH, and COMMIT/ROLLBACK.
+
+Minute 6 - Business Rule & Soft Delete / Recover (dealers.html & vehicles.html):
+- Go to dealers.html and try clicking "Delete" on "Summit Auto Mall". Show the
+  red error message blocking deletion because it still has active vehicles.
+- Go back to vehicles.html, click "Delete" on a vehicle, click "Show Deleted",
+  then click "Recover" to bring it back.
+- Demonstrate: Business rule in sp_SoftDeleteDealer and Soft Delete / Recover.
+
+Minute 7 - Swagger Wrap-up (/swagger):
+- Open http://localhost:5080/swagger and briefly show all endpoints.
+
+
+12. LIKELY TEACHER QUESTIONS & MODEL ANSWERS
+--------------------------------------------------------------------------------
+Q1. Why did you use soft delete instead of a normal DELETE statement?
+A1. Soft delete keeps historical records intact, prevents breaking foreign keys on
+    past vehicle sales, and allows accidental deletions to be recovered easily.
+
+Q2. What happens if sp_SellVehicle fails halfway through?
+A2. It runs inside BEGIN TRANSACTION with TRY/CATCH. If any check or update
+    fails, the CATCH block runs ROLLBACK TRANSACTION so nothing is half-saved.
+
+Q3. Why did you use stored procedures instead of writing SQL inside C#?
+A3. Stored procedures keep database logic centralized in SQL Server, prevent
+    SQL injection when called with parameters, and let SQL Server cache query
+    plans.
+
+Q4. What are the foreign keys in your database?
+A4. Vehicles.DealerId references Dealers.DealerId (NOT NULL), and
+    Vehicles.CustomerId references Customers.CustomerId (NULL until sold).
+
+Q5. Why is Vehicles.CustomerId nullable?
+A5. Because when a car first arrives at a dealer it is "Available" and does not
+    have a buyer yet. CustomerId is only filled when the car is sold.
+
+Q6. How do you prevent SQL injection?
+A6. Every Dapper call uses CommandType.StoredProcedure and passes values as
+    typed SQL parameters instead of concatenating strings.
+
+Q7. What does the trigger trg_Vehicles_SetUpdatedAt do?
+A7. Whenever any row in dbo.Vehicles is updated, the AFTER UPDATE trigger
+    automatically sets UpdatedAt = GETDATE() for the modified rows.
+
+Q8. Why did you use IF TRIGGER_NESTLEVEL() > 1 RETURN inside the trigger?
+A8. As a safety guard so updating UpdatedAt inside the trigger can never cause
+    recursive trigger loops.
+
+Q9. Why did you create vw_VehicleDetails?
+A9. Vehicles only stores DealerId and CustomerId numbers. The view joins
+    Dealers and Customers once so search and get queries cleanly return names.
+
+Q10. Why did vw_VehicleDetails use INNER JOIN for Dealers but LEFT JOIN for Customers?
+A10. Every vehicle must belong to a dealer (NOT NULL), so INNER JOIN works, while
+     unsold vehicles have CustomerId = NULL, so LEFT JOIN is needed to still
+     show available cars.
+
+Q11. Why did you add nonclustered indexes?
+A11. To speed up searching and filtering by DealerName, FullName, and Make/Model
+     without scanning the entire table.
+
+Q12. How do you stop someone from deleting a dealer that still has cars?
+A12. sp_SoftDeleteDealer checks IF EXISTS (SELECT 1 FROM dbo.Vehicles WHERE
+     DealerId = @DealerId AND IsDeleted = 0) and throws error 50003 with a
+     clear message if any active vehicle exists.
+
+Q13. What CHECK constraints are on Vehicles?
+A13. Year between 1990 and 2030, FuelType in (Petrol, Diesel, Hybrid, Electric),
+     Mileage >= 0, Price > 0, and Status in (Available, Sold).
+
+Q14. What UNIQUE constraints exist and why?
+A14. Dealers.Email, Customers.Email, and Vehicles.VIN are UNIQUE so two dealers
+     or customers cannot share an email and two cars cannot have the same VIN.
+
+Q15. How does pagination work in SQL Server?
+A15. Our search procedures return total matching count first, then use
+     ORDER BY ... OFFSET (@Page - 1) * @PageSize ROWS FETCH NEXT @PageSize ROWS
+     ONLY to return only one page of rows.
+
+Q16. Why does sp_SearchDealers return two SELECT results?
+A16. The first gives TotalCount for calculating total pages, and the second
+     returns the actual rows for the current page. Dapper reads both with
+     QueryMultipleAsync.
+
+Q17. How do you prevent two people from buying the same car at the exact same time?
+A17. sp_SellVehicle reads the vehicle using WITH (UPDLOCK, HOLDLOCK) inside a
+     transaction, locking the row until the first sale finishes.
+
+Q18. Why did you choose Dapper instead of Entity Framework?
+A18. Dapper is lightweight and lets us call stored procedures directly while
+     still mapping rows cleanly to C# objects.
+
+Q19. What does TrustServerCertificate=True do in the connection string?
+A19. It allows SqlClient to connect over TLS to a local SQL Server Express or
+     Developer instance that uses a self-signed certificate.
+
+Q20. What happens if someone enters negative price or an invalid Year via Swagger?
+A20. First, ASP.NET Core DataAnnotations validation rejects it with HTTP 400.
+     Second, even if bypassed, SQL Server's CHECK constraints also reject it.
+
+
+13. POSSIBLE FUTURE IMPROVEMENTS
+--------------------------------------------------------------------------------
+- Add user login and role-based access (Admin vs. Salesperson) using ASP.NET
+  Identity or JWT tokens.
+- Add an AuditLog table to record who changed prices, deleted records, or
+  completed sales and when.
+- Add a Sales Report view or endpoint (total revenue per dealer, cars sold per
+  month, inventory value).
+- Support uploading vehicle photos and storing their file paths.
+- Add filtered unique indexes (WHERE IsDeleted = 0) if deleted emails/VINs ever
+  need to be reused by new records.
+================================================================================

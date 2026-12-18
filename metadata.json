@@ -1,0 +1,6 @@
+{
+  "name": "Vehicle Dealership Management System",
+  "description": "An advanced database course project using SQL Server, ASP.NET Core 8 Web API, Dapper, and vanilla HTML/CSS/JS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
